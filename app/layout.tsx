@@ -5,7 +5,7 @@ export const metadata: Metadata = {
   description:
     "Crie hábitos, celebre pequenas vitórias e transforme tropeços em memes. Sem culpa, com constância.",
   applicationName: "MemeStreak",
-  icons: { icon: "/icon.svg" },
+  icons: { icon: `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/icon.svg` },
 };
 export default function RootLayout({
   children,

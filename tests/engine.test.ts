@@ -4,13 +4,16 @@ import {
   archiveHabit,
   breaks,
   dateKey,
+  dayNumber,
+  historyCsv,
+  nextScheduled,
   parseDate,
   setLog,
   shift,
   stats,
   type Habit,
 } from "../lib/engine";
-import { decode, initialState } from "../lib/store";
+import { catalog, decode, initialState } from "../lib/store";
 const make = (changes: Partial<Habit> = {}): Habit => ({
   id: "h1",
   name: "Ler",
@@ -143,4 +146,130 @@ test("same-day archive and restore do not exclude completed days", () => {
   h = archiveHabit(h, "2026-11-20");
   assert.deepEqual(h.pauses, []);
   assert.equal(stats(h, "2026-11-20").total, 1);
+});
+
+test("backup rejects personal memes reusing catalog IDs", () => {
+  for (const m of catalog)
+    assert.throws(() =>
+      decode(
+        JSON.stringify({
+          ...initialState(),
+          memes: [{ ...m, title: "Clone" }],
+        }),
+      ),
+    );
+});
+test("backup rejects duplicate or unknown favorites, votes and seen events", () => {
+  for (const patch of [
+    { favorites: ["m1", "m1"] },
+    { favorites: ["fantasma"] },
+    { votes: ["m1", "m1"] },
+    { votes: ["fantasma"] },
+    { seen: ["h1:2026-11-21", "h1:2026-11-21"] },
+  ])
+    assert.throws(() =>
+      decode(JSON.stringify({ ...initialState(), ...patch })),
+    );
+  // Favorites of personal memes and seen events of deleted habits stay valid.
+  const ok = decode(
+    JSON.stringify({
+      ...initialState(),
+      memes: [
+        {
+          id: "meu",
+          title: "MEU",
+          bottom: "meme",
+          emoji: "🫠",
+          category: "Recomeço",
+          tone: "blue",
+        },
+      ],
+      favorites: ["meu", "m1"],
+      votes: ["meu"],
+      seen: ["apagado:2026-11-21"],
+    }),
+  );
+  assert.deepEqual(ok.favorites, ["meu", "m1"]);
+});
+test("backup rejects archived/pauses inconsistencies", () => {
+  const bad: Partial<Habit>[] = [
+    // Archived without an open pause would keep accumulating missed days.
+    { archived: true, logs: { "2026-11-20": "done" } },
+    // Active with an open pause would never be scheduled again.
+    { pauses: [{ start: "2026-11-21", end: null }] },
+    // Two open pauses.
+    {
+      archived: true,
+      pauses: [
+        { start: "2026-11-21", end: null },
+        { start: "2026-11-22", end: null },
+      ],
+    },
+    // Overlapping pauses.
+    {
+      pauses: [
+        { start: "2026-11-21", end: "2026-11-23" },
+        { start: "2026-11-23", end: "2026-11-24" },
+      ],
+    },
+    // Pause before the habit existed.
+    { pauses: [{ start: "2020-01-01", end: "2020-01-02" }] },
+  ];
+  for (const changes of bad)
+    assert.throws(() =>
+      decode(JSON.stringify({ ...initialState(), habits: [make(changes)] })),
+    );
+});
+test("backup rejects malformed base64 images but accepts real ones", () => {
+  const meme = (image: string) => ({
+    ...initialState(),
+    memes: [
+      {
+        id: "x",
+        title: "x",
+        bottom: "x",
+        emoji: "x",
+        category: "Recomeço",
+        tone: "pink",
+        image,
+      },
+    ],
+  });
+  assert.throws(() => decode(JSON.stringify(meme("data:image/png;base64,A"))));
+  assert.throws(() =>
+    decode(JSON.stringify(meme("data:image/png;base64,AB=C"))),
+  );
+  assert.doesNotThrow(() =>
+    decode(JSON.stringify(meme("data:image/png;base64,iVBORw0KGgo="))),
+  );
+});
+test("nextScheduled skips rest days and pauses, null when archived", () => {
+  const weekdaysOnly = make({ days: [1, 3, 5] }); // Mon/Wed/Fri; 2026-11-20 is Friday
+  assert.equal(nextScheduled(weekdaysOnly, "2026-11-20"), "2026-11-20");
+  assert.equal(nextScheduled(weekdaysOnly, "2026-11-21"), "2026-11-23");
+  const paused = make({
+    pauses: [{ start: "2026-11-21", end: "2026-11-30" }],
+  });
+  assert.equal(nextScheduled(paused, "2026-11-21"), "2026-12-01");
+  const archived = archiveHabit(make(), "2026-11-21");
+  assert.equal(nextScheduled(archived, "2026-11-21"), null);
+  assert.equal(nextScheduled(make(), "2026-11-19"), "2026-11-20");
+});
+test("dayNumber advances exactly one per calendar day across DST dates", () => {
+  assert.equal(dayNumber("2019-02-18") - dayNumber("2019-02-17"), 1);
+  assert.equal(dayNumber("2018-11-05") - dayNumber("2018-11-04"), 1);
+  assert.equal(dayNumber("2027-01-01") - dayNumber("2026-12-31"), 1);
+});
+test("historyCsv quotes names and lists recorded days in order", () => {
+  const csv = historyCsv([
+    make({
+      name: 'Ler "10", minutos',
+      logs: { "2026-11-21": "skipped", "2026-11-20": "done" },
+    }),
+    make({ id: "h2", name: "Água", logs: {} }),
+  ]);
+  assert.equal(
+    csv,
+    'habito,data,status\n"Ler ""10"", minutos",2026-11-20,feito\n"Ler ""10"", minutos",2026-11-21,pulou\n',
+  );
 });

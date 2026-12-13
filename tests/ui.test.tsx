@@ -213,3 +213,58 @@ test("a failed storage write never reports a completion as saved", async () => {
     dom.window.Storage.prototype.setItem = original;
   }
 });
+
+test("skipping today clears the pending count in navigation", async () => {
+  render(<App />);
+  await create();
+  const nav = () => screen.getByRole("button", { name: /Meu dia/ });
+  assert.match(nav().textContent ?? "", /1$/);
+  await click("Pulei");
+  await click("Bora seguir 🌱");
+  assert.match(nav().textContent ?? "", /0$/);
+  assert.ok(screen.getByText(/Dia registrado/));
+});
+test("reaching the streak goal celebrates instead of the generic notice", async () => {
+  render(<App />);
+  await click("Novo hábito");
+  fireEvent.change(screen.getByLabelText("Nome do hábito"), {
+    target: { value: "Beber água" },
+  });
+  fireEvent.change(screen.getByLabelText(/Meta de sequência/), {
+    target: { value: "1" },
+  });
+  await click("Criar meu hábito");
+  await click("Fiz hoje");
+  assert.ok(screen.getByText(/Meta de 1 dia alcançada/));
+});
+test("meme search is accent-insensitive and custom memes keep emoji and tone", async () => {
+  render(<App />);
+  await click("Galeria de memes");
+  fireEvent.change(screen.getByLabelText("Buscar memes"), {
+    target: { value: "procrastinacao" },
+  });
+  assert.ok(screen.getByText("EU: HOJE VOU SER PRODUTIVO"));
+  assert.equal(screen.queryByText("VOLTANDO PARA O HÁBITO"), null);
+  fireEvent.change(screen.getByLabelText("Buscar memes"), {
+    target: { value: "nada-aqui" },
+  });
+  assert.ok(screen.getByText(/Nenhum meme com/));
+  fireEvent.change(screen.getByLabelText("Buscar memes"), {
+    target: { value: "" },
+  });
+  await click("Criar meme");
+  fireEvent.change(screen.getByLabelText("Texto de cima"), {
+    target: { value: "MEU SAPO" },
+  });
+  fireEvent.change(screen.getByLabelText("Texto de baixo"), {
+    target: { value: "Voltou de novo" },
+  });
+  await click("Emoji 🐸");
+  fireEvent.change(screen.getByLabelText("Cor do cartão"), {
+    target: { value: "green" },
+  });
+  await click("Adicionar à coleção");
+  const saved = JSON.parse(localStorage.getItem(KEY)!);
+  assert.equal(saved.memes[0].emoji, "🐸");
+  assert.equal(saved.memes[0].tone, "green");
+});

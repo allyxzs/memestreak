@@ -31,6 +31,9 @@ import {
   breaks,
   dateKey,
   datesBetween,
+  dayNumber,
+  historyCsv,
+  nextScheduled,
   parseDate,
   scheduled,
   setLog,
@@ -52,8 +55,21 @@ import {
 } from "@/lib/store";
 
 type Tab = "today" | "calendar" | "memes" | "stats" | "settings";
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 const weekdays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const icons = ["💧", "📚", "🏃", "🧘", "💪", "🌱", "💻", "🎨", "😴", "🥗"];
+const memeEmojis = ["🫠", "🦥", "🐸", "🐈", "🤖", "🎬", "🌱", "🔥", "😎", "🛌"];
+const memeTones: { id: Meme["tone"]; label: string }[] = [
+  { id: "pink", label: "Rosa" },
+  { id: "yellow", label: "Amarelo" },
+  { id: "green", label: "Verde" },
+  { id: "blue", label: "Azul" },
+];
+const normalize = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
 const nav = [
   { id: "today" as Tab, label: "Meu dia", icon: Home },
   { id: "calendar" as Tab, label: "Calendário", icon: CalendarDays },
@@ -101,6 +117,7 @@ export function App() {
       action: () => void;
     } | null>(null),
     [filter, setFilter] = useState("Todos"),
+    [query, setQuery] = useState(""),
     [sort, setSort] = useState("recent"),
     [showArchived, setShowArchived] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null),
@@ -184,19 +201,15 @@ export function App() {
   const allMemes = [...catalog, ...state.memes];
   const active = state.habits.filter((h) => !h.archived),
     due = active.filter((h) => scheduled(h, today)),
-    done = due.filter((h) => h.logs[today] === "done").length;
+    done = due.filter((h) => h.logs[today] === "done").length,
+    pending = due.filter((h) => !h.logs[today]).length;
   const aggregate = state.habits.map((h) => stats(h, today));
   const total = aggregate.reduce((a, s) => a + s.total, 0),
     opportunities = aggregate.reduce((a, s) => a + s.opportunities, 0),
     best = Math.max(0, ...aggregate.map((s) => s.best));
   const currentHabit =
     state.habits.find((h) => h.id === selected) || active[0] || state.habits[0];
-  const dailyMeme =
-    catalog[
-      today
-        ? Math.floor(parseDate(today).getTime() / 86400000) % catalog.length
-        : 0
-    ];
+  const dailyMeme = catalog[today ? dayNumber(today) % catalog.length : 0];
   function mark(h: Habit, day: string, status: Status | undefined) {
     const current = stateRef.current;
     try {
@@ -209,11 +222,13 @@ export function App() {
       ) {
         setDayEditor(null);
         setNotice(
-          status === "done"
-            ? "Pequena vitória registrada. Você apareceu!"
-            : status === "skipped"
-              ? "Tudo bem. O próximo passo continua disponível."
-              : "Registro desfeito.",
+          status === "done" && stats(next, today).current === h.goal
+            ? `Meta de ${h.goal} ${h.goal === 1 ? "dia" : "dias"} alcançada! 🎉 Você apareceu, um dia de cada vez.`
+            : status === "done"
+              ? "Pequena vitória registrada. Você apareceu!"
+              : status === "skipped"
+                ? "Tudo bem. O próximo passo continua disponível."
+                : "Registro desfeito.",
         );
         if (status === "skipped")
           setReaction(allMemes[Math.floor(Math.random() * allMemes.length)]);
@@ -231,10 +246,8 @@ export function App() {
         : [...s[field], id],
     });
   }
-  function download(text: string, name: string) {
-    const url = URL.createObjectURL(
-      new Blob([text], { type: "application/json" }),
-    );
+  function download(text: string, name: string, type = "application/json") {
+    const url = URL.createObjectURL(new Blob([text], { type }));
     const a = document.createElement("a");
     a.href = url;
     a.download = name;
@@ -294,7 +307,7 @@ export function App() {
             setTab("today");
           }}
         >
-          <img src="/icon.svg" alt="" />
+          <img src={`${basePath}/icon.svg`} alt="" />
           MemeStreak<span className="brand-dot">.</span>
         </a>
         <div className="workspace-label">SEU CANTINHO DE CONSTÂNCIA</div>
@@ -308,9 +321,7 @@ export function App() {
             >
               <n.icon size={20} />
               <span>{n.label}</span>
-              {n.id === "today" && (
-                <span className="nav-count">{due.length - done}</span>
-              )}
+              {n.id === "today" && <span className="nav-count">{pending}</span>}
             </button>
           ))}
         </nav>
@@ -351,7 +362,9 @@ export function App() {
             className={`gentle-toggle ${state.gentle ? "on" : ""}`}
             role="switch"
             aria-checked={state.gentle}
-            onClick={() => update({ ...state, gentle: !state.gentle })}
+            onClick={() =>
+              update({ ...stateRef.current, gentle: !stateRef.current.gentle })
+            }
           >
             <ShieldCheck size={17} />
             <span>Sem julgamento</span>
@@ -505,8 +518,10 @@ export function App() {
                       Seus hábitos <span>{due.length}</span>
                     </h2>
                     <span className="muted small">
-                      {done === due.length && due.length
-                        ? "Tudo feito. Boa! ✨"
+                      {due.length && !pending
+                        ? done === due.length
+                          ? "Tudo feito. Boa! ✨"
+                          : "Dia registrado. Amanhã tem mais. 🌿"
                         : "Um passo de cada vez"}
                     </span>
                   </div>
@@ -575,7 +590,7 @@ export function App() {
                                   <span
                                     key={d}
                                     className={`week-dot ${h.logs[d] === "done" ? "done" : ""} ${d === today ? "today" : ""}`}
-                                    title={`${d}: ${h.logs[d] === "done" ? "feito" : scheduled(h, d) ? "programado" : "folga"}`}
+                                    title={`${d}: ${h.logs[d] === "done" ? "feito" : h.logs[d] === "skipped" ? "pulou" : scheduled(h, d) ? "programado" : "folga"}`}
                                   >
                                     {h.logs[d] === "done" ? (
                                       <Check size={11} />
@@ -822,6 +837,15 @@ export function App() {
                     </button>
                   ))}
                 </div>
+                <label className="meme-search">
+                  <span className="sr-only">Buscar memes</span>
+                  <input
+                    type="search"
+                    placeholder="Buscar memes…"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </label>
                 <select
                   aria-label="Ordenar memes"
                   value={sort}
@@ -839,10 +863,14 @@ export function App() {
                   .reverse()
                   .filter(
                     (m) =>
-                      filter === "Todos" ||
-                      (filter === "Favoritos" &&
-                        state.favorites.includes(m.id)) ||
-                      filter === m.category,
+                      (filter === "Todos" ||
+                        (filter === "Favoritos" &&
+                          state.favorites.includes(m.id)) ||
+                        filter === m.category) &&
+                      (!query.trim() ||
+                        normalize(
+                          `${m.title} ${m.bottom} ${m.category}`,
+                        ).includes(normalize(query.trim()))),
                   )
                   .sort((a, b) =>
                     sort === "votes"
@@ -906,6 +934,18 @@ export function App() {
                     </article>
                   ))}
               </div>
+              {query.trim() &&
+                !allMemes.some((m) =>
+                  normalize(`${m.title} ${m.bottom} ${m.category}`).includes(
+                    normalize(query.trim()),
+                  ),
+                ) && (
+                  <div className="empty panel">
+                    <Laugh size={32} />
+                    <h3>Nenhum meme com “{query.trim()}”.</h3>
+                    <p>Tente outra palavra — ou crie esse meme você mesmo.</p>
+                  </div>
+                )}
               {filter === "Favoritos" &&
                 !allMemes.some((m) => state.favorites.includes(m.id)) && (
                   <div className="empty panel">
@@ -946,6 +986,21 @@ export function App() {
                 ) : (
                   state.habits.map((h) => {
                     const s = stats(h, today);
+                    const next = h.archived
+                      ? null
+                      : nextScheduled(
+                          h,
+                          h.logs[today] ? shift(today, 1) : today,
+                        );
+                    const nextLabel = h.archived
+                      ? "arquivado"
+                      : next === today
+                        ? "hoje"
+                        : next === shift(today, 1)
+                          ? "amanhã"
+                          : next
+                            ? `${weekdays[parseDate(next).getDay()]} ${next.slice(8)}/${next.slice(5, 7)}`
+                            : "—";
                     return (
                       <div className="stat-row" key={h.id}>
                         <div>
@@ -954,7 +1009,10 @@ export function App() {
                           </strong>
                           <p className="muted small">
                             {h.archived ? "Arquivado · " : ""}
-                            {s.total} vitórias · recorde de {s.best} dias
+                            sequência atual de {s.current}{" "}
+                            {s.current === 1 ? "dia" : "dias"} · próximo dia:{" "}
+                            {nextLabel} · {s.total} vitórias · recorde de{" "}
+                            {s.best} dias
                             {!state.gentle
                               ? ` · ${s.skipped} dias não cumpridos`
                               : ""}
@@ -997,7 +1055,12 @@ export function App() {
                   </div>
                   <Button
                     variant="outline"
-                    onClick={() => update({ ...state, gentle: !state.gentle })}
+                    onClick={() =>
+                      update({
+                        ...stateRef.current,
+                        gentle: !stateRef.current.gentle,
+                      })
+                    }
                   >
                     {state.gentle ? "Ativado" : "Desativado"}
                   </Button>
@@ -1045,7 +1108,26 @@ export function App() {
                     ref={fileRef}
                     onChange={(e) => void importBackup(e.target.files?.[0])}
                   />
+                  <Button
+                    variant="outline"
+                    disabled={blocked}
+                    onClick={() =>
+                      download(
+                        historyCsv(stateRef.current.habits),
+                        `memestreak-historico-${today}.csv`,
+                        "text/csv;charset=utf-8",
+                      )
+                    }
+                  >
+                    <ArrowDownToLine size={18} />
+                    Exportar histórico CSV
+                  </Button>
                 </div>
+                <p className="muted small">
+                  O CSV traz uma linha por dia registrado (hábito, data e
+                  status) para abrir em planilhas. Para restaurar tudo, use o
+                  backup JSON.
+                </p>
               </section>
               <section className="panel settings-panel">
                 <div className="section-heading">
@@ -1079,8 +1161,8 @@ export function App() {
                           variant="ghost"
                           onClick={() =>
                             update({
-                              ...state,
-                              habits: state.habits.map((x) =>
+                              ...stateRef.current,
+                              habits: stateRef.current.habits.map((x) =>
                                 x.id === h.id ? archiveHabit(x, today) : x,
                               ),
                             })
@@ -1116,9 +1198,9 @@ export function App() {
                 )}
               </section>
               <div className="about">
-                <img src="/icon.svg" alt="" />
+                <img src={`${basePath}/icon.svg`} alt="" />
                 <div>
-                  <strong>MemeStreak 1.1.0</strong>
+                  <strong>MemeStreak 1.2.0</strong>
                   <p>Hábitos reais. Memes sinceros. Um recomeço de cada vez.</p>
                 </div>
               </div>
@@ -1206,11 +1288,12 @@ export function App() {
         <MemeEditor
           onClose={() => setMemeEditor(false)}
           onSave={(m) => {
-            if (state.memes.length >= 100) {
+            const s = stateRef.current;
+            if (s.memes.length >= 100) {
               setNotice("Limite de 100 memes pessoais.");
               return;
             }
-            if (update({ ...state, memes: [...state.memes, m] })) {
+            if (update({ ...s, memes: [...s.memes, m] })) {
               setMemeEditor(false);
               setNotice("Seu meme entrou para a coleção.");
             }
@@ -1435,6 +1518,8 @@ function MemeEditor({
   const [title, setTitle] = useState(""),
     [bottom, setBottom] = useState(""),
     [category, setCategory] = useState<Meme["category"]>("Recomeço"),
+    [emoji, setEmoji] = useState("🫠"),
+    [tone, setTone] = useState<Meme["tone"]>("yellow"),
     [image, setImage] = useState<string>(),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -1488,9 +1573,9 @@ function MemeEditor({
             id: crypto.randomUUID(),
             title: title.trim(),
             bottom: bottom.trim(),
-            emoji: "🫠",
+            emoji,
             category,
-            tone: "yellow",
+            tone,
             ...(image ? { image } : {}),
           });
         }}
@@ -1523,6 +1608,36 @@ function MemeEditor({
           >
             {categories.map((c) => (
               <option key={c}>{c}</option>
+            ))}
+          </select>
+        </label>
+        <fieldset>
+          <legend>Emoji do meme</legend>
+          <div className="emoji-picker">
+            {memeEmojis.map((i) => (
+              <button
+                type="button"
+                key={i}
+                aria-label={`Emoji ${i}`}
+                aria-pressed={emoji === i}
+                className={emoji === i ? "selected" : ""}
+                onClick={() => setEmoji(i)}
+              >
+                {i}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <label>
+          Cor do cartão
+          <select
+            value={tone}
+            onChange={(e) => setTone(e.target.value as Meme["tone"])}
+          >
+            {memeTones.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+              </option>
             ))}
           </select>
         </label>

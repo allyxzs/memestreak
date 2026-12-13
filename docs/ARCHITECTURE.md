@@ -17,13 +17,13 @@ O componente principal coordena as cinco telas. Botões e diálogos possuem arqu
 
 O registro é um mapa por data, evitando duplicação. Domingos são 0 e sábados 6. Datas são manipuladas ao meio-dia local para evitar conversões UTC e mudanças de data durante transições comuns de horário de verão. O backup aceita datas válidas entre 2000 e 2100.
 
-Arquivar abre um intervalo sem oportunidades. Se hoje já tem registro, a pausa começa amanhã; caso contrário, começa hoje. Desarquivar encerra o intervalo ontem e permite retomar hoje. Isso preserva o histórico sem penalizar dias arquivados.
+Arquivar abre um intervalo sem oportunidades. Se hoje já tem registro, a pausa começa amanhã; caso contrário, começa hoje. Desarquivar encerra o intervalo ontem e permite retomar hoje. Isso preserva o histórico sem penalizar dias arquivados. Desde a 1.2.0, a validação impõe o invariante correspondente: hábito arquivado tem exatamente uma pausa aberta (a última), hábito ativo não tem nenhuma, pausas não se sobrepõem nem começam antes da criação. IDs de memes pessoais não colidem com os do catálogo, favoritos/votos referenciam memes existentes sem duplicatas e imagens precisam ser base64 bem-formado.
 
 ## Memes e quebras
 
 Um trecho contínuo de dias não cumpridos gera uma quebra apenas quando vem depois de ao menos uma conclusão. Eventos usam `habitId:date`. Ao detectar várias quebras não vistas, a interface salva todos os eventos como vistos e mostra apenas um meme, evitando uma fila de diálogos no retorno. Pular manualmente também oferece um meme mesmo sem sequência anterior.
 
-O sorteio usa `Math.random`, adequado para humor sem qualquer função de segurança. O meme do dia usa a data local para escolher um item do catálogo. Não há chamadas a APIs de imagens.
+O sorteio usa `Math.random`, adequado para humor sem qualquer função de segurança. O meme do dia usa o número do dia de calendário calculado em UTC (`dayNumber`), que avança exatamente um por dia em qualquer fuso. Não há chamadas a APIs de imagens.
 
 ## Persistência e recuperação
 
@@ -36,3 +36,7 @@ Ao encontrar estado inválido, o app bloqueia novas alterações e preserva o te
 O backend permanece planejado, não simulado. Uma próxima entrega deve criar tabelas `habits`, `habit_logs`, `habit_pauses`, `memes`, `meme_votes`, `meme_favorites` e `profiles`, com `user_id` e isolamento por RLS. Registros precisam de unicidade por hábito/data, e votos/favoritos por usuário/meme. Arquivos devem usar Storage com validação de tamanho/tipo, políticas de acesso e moderação para conteúdo público.
 
 A migração precisa oferecer autenticação, importação explícita do estado local, fuso de perfil e estratégia de conflitos. Não colocar chaves privilegiadas no frontend. Sem essas etapas, o MVP não deve ser apresentado como um serviço multiusuário.
+
+## Publicação
+
+O build padrão gera um servidor Node (`npm start`). Com `STATIC_EXPORT=1` e `NEXT_PUBLIC_BASE_PATH=/memestreak`, o mesmo código vira uma exportação estática publicada no GitHub Pages pelo workflow `pages.yml`; o caminho base é aplicado aos assets e ao ícone. Como a persistência é por origem, o progresso no Pages não se mistura com o do ambiente local ou de outro domínio — o backup JSON faz a ponte.

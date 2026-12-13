@@ -42,10 +42,15 @@ export const memeSchema = z.object({
   image: z
     .string()
     .max(500000)
-    .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/)
+    .regex(
+      /^data:image\/(png|jpeg|webp);base64,(?:[A-Za-z0-9+/]{4})+(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/,
+    )
     .optional(),
 });
 export type Meme = z.infer<typeof memeSchema>;
+// IDs reserved by the built-in catalog below; personal memes must not reuse
+// them, or favorites, votes and deletion would hit two memes at once.
+const catalogIds = new Set(["m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8"]);
 export const stateSchema = z
   .object({
     version: z.literal(1),
@@ -60,10 +65,47 @@ export const stateSchema = z
     for (const list of [s.habits, s.memes])
       if (new Set(list.map((x) => x.id)).size !== list.length)
         ctx.addIssue({ code: "custom", message: "IDs duplicados" });
-    for (const h of s.habits)
-      for (const p of h.pauses || [])
+    if (s.memes.some((m) => catalogIds.has(m.id)))
+      ctx.addIssue({
+        code: "custom",
+        message: "Meme pessoal com ID do catálogo",
+      });
+    const memeIds = new Set([...catalogIds, ...s.memes.map((m) => m.id)]);
+    for (const list of [s.favorites, s.votes]) {
+      if (new Set(list).size !== list.length)
+        ctx.addIssue({ code: "custom", message: "IDs duplicados" });
+      if (list.some((id) => !memeIds.has(id)))
+        ctx.addIssue({ code: "custom", message: "Meme desconhecido" });
+    }
+    if (new Set(s.seen).size !== s.seen.length)
+      ctx.addIssue({ code: "custom", message: "Eventos duplicados" });
+    for (const h of s.habits) {
+      const pauses = h.pauses || [];
+      let previousEnd: string | null = null;
+      pauses.forEach((p, i) => {
         if (p.end && p.end < p.start)
           ctx.addIssue({ code: "custom", message: "Pausa inválida" });
+        if (p.start < h.created)
+          ctx.addIssue({
+            code: "custom",
+            message: "Pausa antes da criação do hábito",
+          });
+        if (previousEnd !== null && p.start <= previousEnd)
+          ctx.addIssue({ code: "custom", message: "Pausas sobrepostas" });
+        if (!p.end && i !== pauses.length - 1)
+          ctx.addIssue({ code: "custom", message: "Pausa aberta duplicada" });
+        previousEnd = p.end ?? "9999-12-31";
+      });
+      // Archiving is represented by exactly one open-ended pause. Without
+      // this invariant an archived habit keeps accumulating missed days and
+      // an active habit with an open pause is never scheduled again.
+      const open = pauses.some((p) => !p.end);
+      if (open !== h.archived)
+        ctx.addIssue({
+          code: "custom",
+          message: "Estado arquivado inconsistente com as pausas",
+        });
+    }
     for (const h of s.habits)
       for (const d of Object.keys(h.logs))
         if (!scheduled(h, d))

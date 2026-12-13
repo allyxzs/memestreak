@@ -940,6 +940,22 @@ main {
   width: auto;
   font-size: 11px;
 }
+.meme-search {
+  flex: 1;
+  max-width: 280px;
+}
+.meme-search input {
+  width: 100%;
+  font-size: 12px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 .meme-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

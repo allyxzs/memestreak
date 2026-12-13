@@ -23,6 +23,12 @@ export function shift(key: string, amount: number): string {
   d.setDate(d.getDate() + amount);
   return dateKey(d);
 }
+// Whole days since the Unix epoch for a calendar key, computed in UTC so the
+// result never repeats or skips around DST transitions or timezone offsets.
+export function dayNumber(key: string): number {
+  const [y, m, d] = key.split("-").map(Number);
+  return Date.UTC(y, m - 1, d) / 86400000;
+}
 export function datesBetween(start: string, end: string): string[] {
   const out: string[] = [];
   for (let d = start; d <= end; d = shift(d, 1)) out.push(d);
@@ -109,4 +115,35 @@ export function archiveHabit(h: Habit, today: string): Habit {
       .map((p) => (p.end ? p : { ...p, end: shift(today, -1) }))
       .filter((p) => !p.end || p.end >= p.start),
   };
+}
+// First scheduled day on or after `from`, skipping rest days and pauses.
+// Returns null when an open-ended pause (archived habit) blocks the future.
+export function nextScheduled(h: Habit, from: string): string | null {
+  let day = from < h.created ? h.created : from;
+  for (let guard = 0; guard < 1000; guard++) {
+    while (!h.days.includes(parseDate(day).getDay())) day = shift(day, 1);
+    const pause = (h.pauses || []).find(
+      (p) => day >= p.start && (!p.end || day <= p.end),
+    );
+    if (!pause) return day;
+    if (!pause.end) return null;
+    day = shift(pause.end, 1);
+  }
+  return null;
+}
+const csvField = (value: string) =>
+  /[",\n\r]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+// Flat history export: one row per recorded day, habits in list order.
+export function historyCsv(habits: Habit[]): string {
+  const rows = ["habito,data,status"];
+  for (const h of habits)
+    for (const day of Object.keys(h.logs).sort())
+      rows.push(
+        [
+          csvField(h.name),
+          day,
+          h.logs[day] === "done" ? "feito" : "pulou",
+        ].join(","),
+      );
+  return rows.join("\n") + "\n";
 }

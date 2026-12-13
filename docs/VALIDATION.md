@@ -1,3 +1,23 @@
+# Validação da versão 1.2.0
+
+Entrega preparada em 12 de dezembro de 2026, sobre a 1.1.0 publicada.
+
+Bugs reproduzidos por medição antes da correção: backup com meme pessoal reutilizando ID do catálogo, favoritos/votos/eventos duplicados ou desconhecidos, hábito arquivado sem pausa acumulando faltas (consistência de 20% em cinco dias), hábito ativo com pausa aberta nunca programado, imagem com base64 malformado aceita e contador de pendentes incluindo dias pulados. Todos têm testes de regressão.
+
+| Verificação                  | Resultado                                                                                                                                                                               |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TypeScript estrito           | Aprovado com `npm run typecheck`                                                                                                                                                        |
+| Motor de hábitos e validação | 19 testes aprovados com `npm test`                                                                                                                                                      |
+| Interface em DOM simulado    | 11 testes aprovados com `npm run test:ui`                                                                                                                                               |
+| Compilação de produção       | Aprovada com `npm run build`                                                                                                                                                            |
+| Playwright desktop/mobile    | 4 cenários aprovados com Chromium headless                                                                                                                                              |
+| Exportação estática (Pages)  | Build com `STATIC_EXPORT=1` servido sob `/memestreak/` e exercitado no navegador: hábitos, meta comemorada, galeria com busca e progresso, sem erros de console e sem overflow a 390 px |
+| Capturas do README           | Geradas do export estático com dados semeados e inspecionadas                                                                                                                           |
+
+Limites: o site publicado no GitHub Pages e o CI remoto só são verificados depois do push (workflow `pages.yml` + `ci.yml`); a aparência dos emojis varia por sistema; dados continuam apenas no `localStorage` da origem.
+
+---
+
 # Validação da versão 1.1.0
 
 Entrega preparada em 24 de novembro de 2026, baseada no commit `496abb0c87e7de6bbc6b8b9e111bc7ee7b9d8503`.
